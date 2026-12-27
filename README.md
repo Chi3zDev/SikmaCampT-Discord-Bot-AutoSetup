@@ -6,7 +6,7 @@ Bot Discord (discord.js v14, ES Modules) buat eksekusi blueprint yang digenerate
 
 ```
 /autosetup token:<token> [wipe:true/false]
-  → cek permission user (harus Administrator) & bot (Manage Channels + Manage Roles)
+  → cek permission user (hanya pemilik server/guild owner) & bot (Manage Channels + Manage Roles)
   → fetch config dari GET <AUTOSETUP_WEB_URL>/api/setup/<token>
   → tampilin ringkasan + tombol Konfirmasi/Batal
   → kalau confirm & wipe:true → hapus semua channel yang ada
@@ -19,7 +19,7 @@ Bot Discord (discord.js v14, ES Modules) buat eksekusi blueprint yang digenerate
 ```bash
 npm install
 cp .env.example .env
-# isi DISCORD_TOKEN, CLIENT_ID, OWNER_IDS, AUTOSETUP_WEB_URL, AUTOSETUP_BOT_SECRET
+# isi DISCORD_TOKEN, CLIENT_ID, AUTOSETUP_WEB_URL, AUTOSETUP_BOT_SECRET
 npm run deploy   # daftarin slash command /autosetup
 npm start
 ```
@@ -44,11 +44,6 @@ CLIENT_ID=
 # Developer Mode aktif > klik kanan server > Copy Server ID
 # GUILD_ID=
 
-# (Wajib) ID Discord kamu, pisahkan koma kalau lebih dari satu.
-# Developer Mode aktif > klik kanan profil kamu > Copy User ID.
-# Command /autosetup hanya bisa dipakai ID yang ada di sini.
-OWNER_IDS=
-
 # --- Website Autosetup (wajib) ---
 # URL publik website autosetup di Vercel, tanpa slash di akhir
 AUTOSETUP_WEB_URL=https://<domain-vercel-kamu>
@@ -64,9 +59,10 @@ AUTOSETUP_BOT_SECRET=
 | `DISCORD_TOKEN` | Ya | Discord Developer Portal > Bot > Reset Token (token lama yang hilang tidak bisa dipulihkan, harus reset) |
 | `CLIENT_ID` | Ya | Discord Developer Portal > General Information > Application ID |
 | `GUILD_ID` | Tidak | Copy Server ID (Developer Mode aktif); isi buat development biar command instan di 1 server |
-| `OWNER_IDS` | Ya | Copy User ID kamu (Developer Mode aktif); pisahkan dengan koma kalau lebih dari satu. Kosong = tidak ada yang bisa pakai `/autosetup` |
 | `AUTOSETUP_WEB_URL` | Ya | URL deployment website autosetup di Vercel, misalnya `https://autosetup-nama.vercel.app` |
 | `AUTOSETUP_BOT_SECRET` | Ya | String acak panjang yang sama persis dengan `AUTOSETUP_BOT_SECRET` di env website (Vercel) |
+
+> **Migrasi dari versi owner-bot:** variabel `OWNER_IDS` sudah tidak dipakai lagi. Command sekarang hanya bisa dijalankan oleh pemilik server (guild owner) di server tempat command dijalankan, jadi variabel lama itu boleh dihapus dari env — kalau dibiarkan juga tidak berpengaruh apa-apa.
 
 Di Pterodactyl, isi variabel dengan nama yang sama di panel **Environment Variables** — tidak harus membuat file `.env` fisik di server.
 
@@ -83,6 +79,17 @@ Waktu invite bot ke server, minimal centang:
 - Manage Roles
 - Manage Channels
 - Use Application Commands
+
+## Siapa yang boleh menjalankan `/autosetup`
+
+Bot ini public: siapa saja boleh invite bot ke servernya. Tapi di tiap server, command hanya bisa dijalankan oleh **pemilik server** — orang yang membuat server itu (`interaction.guild.ownerId`) di server tempat command dijalankan.
+
+- Bukan owner bot: pemilik bot tidak punya akses khusus untuk menjalankan `/autosetup` di server orang lain.
+- Bukan admin/member lain: role dengan permission Administrator tetap tidak bisa menjalankannya (secara default di Discord command ini juga hanya tampil untuk member berpermission Administrator, dan pemilik server selalu termasuk di dalamnya).
+- Tombol **Konfirmasi/Batal** hanya merespons user yang menjalankan command, jadi orang lain di channel yang sama tidak bisa ikut klik.
+- Kalau kepemilikan server berpindah tangan, akses mengikuti pemilik server yang baru.
+
+Model ini dipilih supaya mode `wipe:true` yang destruktif tidak bisa dipicu sembarang member di server publik. Langkahnya: `commands/autosetup.js` mengecek `interaction.user.id === interaction.guild.ownerId` sebelum token apa pun diproses.
 
 ## Kenapa role gak ikut ke-wipe
 
