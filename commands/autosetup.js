@@ -12,6 +12,11 @@ import { wipeChannels, buildGuild } from "../lib/executor.js";
 export const data = new SlashCommandBuilder()
   .setName("autosetup")
   .setDescription("Bangun struktur server (role/category/channel) dari blueprint AI pakai token")
+  // Lapisan pertama di UI Discord: hanya member berpermission Administrator
+  // yang bisa melihat/memakai command ini. Pemilik server selalu punya
+  // permission Administrator secara implisit. Otorisasi sebenarnya tetap
+  // dicek runtime di execute() di bawah (harus guild owner).
+  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
   .addStringOption((opt) =>
     opt.setName("token").setDescription("Token dari website autosetup").setRequired(true)
   )
@@ -23,10 +28,20 @@ export const data = new SlashCommandBuilder()
   );
 
 export async function execute(interaction) {
-  const ownerIds = (process.env.OWNER_IDS || "").split(",").map((id) => id.trim()).filter(Boolean);
-  if (!ownerIds.includes(interaction.user.id)) {
+  // Bot ini public: siapa saja boleh invite bot ke servernya, tapi command
+  // hanya boleh dijalankan sama pemilik server tempat command dijalankan
+  // (orang yang membuat server itu), bukan owner bot dan bukan
+  // admin/member lain. OWNER_IDS tidak lagi dipakai untuk gate di sini.
+  if (!interaction.guild) {
     return interaction.reply({
-      content: "Command ini cuma bisa dipakai sama owner bot.",
+      content: "Command ini hanya bisa dipakai di dalam server, bukan lewat DM.",
+      ephemeral: true,
+    });
+  }
+
+  if (interaction.user.id !== interaction.guild.ownerId) {
+    return interaction.reply({
+      content: "Command ini cuma bisa dipakai sama **pemilik server** ini.",
       ephemeral: true,
     });
   }
