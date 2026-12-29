@@ -7,10 +7,22 @@ Bot Discord (discord.js v14, ES Modules) buat eksekusi blueprint yang digenerate
 ```
 /autosetup token:<token> [wipe:true/false]
   → cek permission user (hanya pemilik server/guild owner) & bot (Manage Channels + Manage Roles)
-  → fetch config dari GET <AUTOSETUP_WEB_URL>/api/setup/<token>
+  → fetch { config, options } dari GET <AUTOSETUP_WEB_URL>/api/setup/<token>
+  → normalisasi options (mode apply/preview, wipeRoles exceptBot/keep,
+    notifyOwnerDm) — token lama tanpa options memakai default apply +
+    wipe role kecuali bot + DM owner aktif
   → tampilin ringkasan + tombol Konfirmasi/Batal
+  → mode preview: tidak ada yang dibuat/dihapus; bot kirim steps simulasi
+    + status done ke website dan menyebut pratinjau di Discord/DM
+  → mode apply: post status running + steps ke website selama proses
+    (best-effort, kegagalan lapor tidak menghentikan setup)
   → kalau confirm & wipe:true → hapus semua channel yang ada
+  → kalau wipeRoles bukan "keep" → hapus role lama KECUALI role bot
+    (@everyone, role terkelola/integrasi, dan role di atas hierarki bot)
   → bikin roles → bikin categories → bikin channels di masing-masing category
+    (sebelum tiap item, cek flag cancelRequested dari website — bila pemilik
+    token menekan stop, setup berhenti di item berikutnya)
+  → post status done/failed + DM progres ke owner server (kalau aktif)
   → kirim ringkasan hasil (jumlah dibuat + error kalau ada)
 ```
 
@@ -91,9 +103,23 @@ Bot ini public: siapa saja boleh invite bot ke servernya. Tapi di tiap server, c
 
 Model ini dipilih supaya mode `wipe:true` yang destruktif tidak bisa dipicu sembarang member di server publik. Langkahnya: `commands/autosetup.js` mengecek `interaction.user.id === interaction.guild.ownerId` sebelum token apa pun diproses.
 
-## Kenapa role gak ikut ke-wipe
+## Soal wipe role
 
-Opsi `wipe:true` cuma hapus channel, sengaja **tidak** menghapus role — soalnya role bot sendiri, role booster, integrasi, dll ikut ke-drag dan resikonya lebih tinggi daripada manfaatnya. Kalau nanti mau nambahin wipe roles juga, tinggal bikin fungsi baru di `lib/executor.js` yang skip role @everyone dan role yang lebih tinggi dari role bot (gak akan bisa dihapus bot soalnya, tapi baiknya di-skip eksplisit).
+Opsi slash `wipe:true` hanya mengatur **channel**. Penghapusan role diatur terpisah oleh opsi token dari website, `options.wipeRoles`:
+
+- `exceptBot` (default, termasuk token lama tanpa options) — semua role lama dihapus **kecuali** `@everyone`, role terkelola/managed (role bot ini sendiri dan role integrasi lain), role bot (`role.tags.botId`), dan role dengan posisi >= posisi tertinggi bot. Role di atas hierarki bot memang tidak bisa dihapus bot, jadi di-skip eksplisit di `wipeRoles()` (`lib/executor.js`), bukan dibiarkan error.
+- `keep` — tidak ada role yang dihapus.
+
+Permission overwrite sekarang didukung di level channel **dan** kategori (`categories[].permissionOverwrites` di blueprint), keduanya di-resolve berdasarkan nama role yang baru dibuat.
+
+## Status live, preview, stop, dan DM owner
+
+Sisi bot dari kontrak API website sekarang lengkap (semua best-effort lewat `postSetupStatus`/`getSetupStatus` di `lib/api.js` — kegagalan lapor status tidak pernah menghentikan setup):
+
+- Setiap item yang diproses dilaporkan sebagai step (`role:<nama>`, `cat:<nama>`, `chan:<kategori>/<nama>`, `wipe-channels`, `wipe-roles`) dengan state `running` → `done`/`failed`, di-post sebagai `{ state: "running", steps }` selama proses dan `{ state: "done", summary, steps }` / `{ state: "failed", error, steps }` di akhir. Status final hanya diposting sekali.
+- Sebelum tiap item, bot mengecek `cancelRequested` di `GET /api/setup/<token>/status`. Kalau pemilik token menekan stop di website, bot berhenti di item berikutnya, menandai step yang sedang berjalan sebagai `skipped`, dan memposting `failed` dengan error `"Setup dihentikan oleh pengguna."`.
+- Mode `preview` dari token tidak menjalankan wipe/build sama sekali — hanya mengirim steps simulasi berstate `done` berdetail `"pratinjau"` dan summary rencana.
+- Kalau `options.notifyOwnerDm` aktif (default), owner server menerima DM saat setup mulai, selesai, gagal, atau dihentikan. DM yang ditutup/gagal tidak menggagalkan apa pun.
 
 ## Kalau mau custom field JSON
 
